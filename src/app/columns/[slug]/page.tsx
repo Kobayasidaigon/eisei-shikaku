@@ -249,6 +249,8 @@ export default async function ColumnArticle({
           description: [c.shortTitle, ...c.sections.map((s) => s.heading)].join("\n"),
           content: [
             c.lead,
+            // 下に並ぶ関連記事の題名(「合格率は46.8%」等)も同じページの表記として数える
+            ...related.flatMap((r) => [r.title, r.shortTitle]),
             ...c.sections.flatMap((s) => [
               s.body ?? "",
               ...(s.list ?? []),

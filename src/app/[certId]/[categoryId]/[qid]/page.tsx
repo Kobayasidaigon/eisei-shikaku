@@ -6,6 +6,7 @@ import AuthorBox from "@/components/AuthorBox";
 import { CompactCourseCTA } from "@/components/CourseAffiliateCTA";
 import { OG_BASE, absUrl } from "@/data/site";
 import { COLUMNS } from "@/data/columns";
+import { canShowUcanAd } from "@/lib/ucan-policy";
 import { topicOf } from "@/data/topics";
 import {
   CERTS,
@@ -248,6 +249,8 @@ export default async function QuestionPage({
         placement="question_explanation"
         lead={`${cert.name}の出題範囲を体系的に対策する`}
         className="mt-8"
+        // ユーキャンは、下に並ぶ関連記事の題名に合格率の数値がある資格では出さない(lib/ucan-policy.ts)
+        showUcan={canShowUcanAd({ content: relatedColumns.flatMap((r) => [r.title, r.shortTitle]).join("\n") })}
       />
 
       <Link
