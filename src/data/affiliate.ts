@@ -13,7 +13,15 @@
  * 【申請先の候補】いずれもシカクモン本体で提携実績があり、承認の見込みが高い:
  *   - アガルート: https://www.agaroot.jp/eisei_kanri/ (第一種・第二種とも講座あり)
  *   - オンスク:   https://onsuku.jp/training/eisei2   (ウケホーダイ型のサブスク)
- *   ユーキャンはA8の提携審査に通らなかった実績があるため、使う場合はafb等の別ASPを検討する。
+ *
+ * 【ユーキャン】2026-12-09 に A8 で提携承認(当初の審査落ちは解消)。衛生管理者ドリルで
+ *   発行した商品リンク(講座ページ in_html/75 = 衛生管理者合格指導講座。第一種・第二種の
+ *   両コースがある)を ucanHref に置く。守ること(lib/ucan-policy.ts も参照):
+ *   - 成果は WEB からの通信講座申込だけ。資料請求は対象外なので freeHref にしない
+ *   - 合格率・合格者数の数値がある面には出さない(canShowUcanAd で判定)
+ *   - 講座紹介ページの文章を転載しない。「○○円で受講」等の金額訴求・誇大表現をしない
+ *   - 商品リンクには 1×1 画像が無いので A8Imp を置かない
+ *   - 公開後、掲載ページの URL を A8 の「広告掲載URL管理」に登録する(本人が A8 で行う)
  */
 
 import type { CertId } from "./certs";
@@ -48,10 +56,20 @@ export interface AffiliateTarget {
   smartLabel?: string;
   smartFreeHref?: string;
   smartFreeLabel?: string;
+
+  /**
+   * ★ユーキャン(A8・商品リンク)。2026-12-11 追加。有料講座の第3候補として1行で添える。
+   * 申込(WEB)だけが成果対象。資料請求ページを指してはならない。
+   */
+  ucanHref?: string;
+  ucanLabel?: string;
 }
 
 const SMART_A8 = "https://px.a8.net/svt/ejp?a8mat=4B1TI0+9T22IA+4LOQ+BW8O2&a8ejpredirect=";
 const SMART_FREE = `${SMART_A8}${encodeURIComponent("https://www.joho-gakushu.jp/smart/registfree.php")}`;
+// ユーキャン「衛生管理者合格指導講座」(第一種・第二種共通の講座ページ)。衛生管理者ドリルで発行。
+const UCAN_EISEI =
+  "https://px.a8.net/svt/ejp?a8mat=4BGINM+461DUQ+3WUK+BW0YB&a8ejpredirect=https%3A%2F%2Fwww.u-can.co.jp%2Fcourse%2Fdata%2Fin_html%2F75%2F";
 const SMART_EISEI = `${SMART_A8}${encodeURIComponent("https://www.joho-gakushu.or.jp/eiseikanrisya/")}`;
 
 // 2026-08-06実装: 本サイトをA8のサイトとして登録済み(ユーザー実施)。リンクは
@@ -74,6 +92,8 @@ export const CERT_AFFILIATE: Record<CertId, AffiliateTarget> = {
     smartLabel: "第一種衛生管理者のSMART合格講座を見る",
     smartFreeHref: SMART_FREE,
     smartFreeLabel: "無料登録してSMART合格講座を試し見る",
+    ucanHref: UCAN_EISEI,
+    ucanLabel: "ユーキャンの衛生管理者講座を見る",
   },
   eisei2: {
     href: "https://px.a8.net/svt/ejp?a8mat=4B9X1E+FFHK1M+5TRO+BW8O2&a8ejpredirect=https%3A%2F%2Fwww.sat-co.info%2Fec%2Feiseikanrisya",
@@ -85,6 +105,8 @@ export const CERT_AFFILIATE: Record<CertId, AffiliateTarget> = {
     smartLabel: "第二種衛生管理者のSMART合格講座を見る",
     smartFreeHref: SMART_FREE,
     smartFreeLabel: "無料登録してSMART合格講座を試し見る",
+    ucanHref: UCAN_EISEI,
+    ucanLabel: "ユーキャンの衛生管理者講座を見る",
   },
 };
 
