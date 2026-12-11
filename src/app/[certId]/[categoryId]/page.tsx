@@ -7,6 +7,7 @@ import AuthorBox from "@/components/AuthorBox";
 import { SITE, AUTHOR, OG_BASE, absUrl } from "@/data/site";
 import { topicOf } from "@/data/topics";
 import { COLUMNS } from "@/data/columns";
+import { canShowUcanAd } from "@/lib/ucan-policy";
 import {
   CERTS,
   certById,
@@ -242,6 +243,8 @@ export default async function CategoryPage({
         placement="category_bottom"
         lead={`${cert.name}の対策講座を見る`}
         className="mt-9"
+        // ユーキャンは、下に並ぶ関連記事の題名に合格率の数値がある資格では出さない(lib/ucan-policy.ts)
+        showUcan={canShowUcanAd({ content: relatedColumns.flatMap((r) => [r.title, r.shortTitle]).join("\n") })}
       />
 
       {/* この資格の勉強法・過去問ガイド(記事→コラムの逆リンクでクラスタを閉じる) */}

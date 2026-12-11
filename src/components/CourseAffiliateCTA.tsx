@@ -16,6 +16,10 @@
  * - cta_impression(placement別)を送信し、course_click と組でCTRを実測できるようにした
  * - 点数直下に置く圧縮版 CompactCourseCTA を追加(結果画面の上下2面でどちらが
  *   押されるかを placement=quiz_result_top / quiz_result で比較する)
+ *
+ * 2026-12-11: ユーキャン(A8)を有料講座の第3候補として1行で添える(UcanLine)。
+ * カードは増やさない。合格率の数値がある面では showUcan={false} で出さない
+ * (広告主のルール。判定は lib/ucan-policy.ts の canShowUcanAd)。
  */
 
 import { useEffect, useRef } from "react";
@@ -54,15 +58,56 @@ function useCtaImpression<T extends HTMLElement>(placement: string, course?: str
   return ref;
 }
 
+/**
+ * ユーキャンの講座への1行(【PR】+テキストリンク)。ucanHref が無い・show=false なら何も出さない。
+ * 商品リンクには A8 の 1×1 画像が無いので A8Imp は置かない。
+ * 文言は一般的な案内だけにする(講座紹介文の転載・金額・合格実績・誇大表現はルールで禁止)。
+ */
+function UcanLine({
+  certId,
+  placement,
+  show,
+  lead,
+  className = "",
+}: {
+  certId: CertId;
+  placement: string;
+  show: boolean;
+  lead: string;
+  className?: string;
+}) {
+  const target = CERT_AFFILIATE[certId];
+  if (!show || !target?.ucanHref) return null;
+  const course = `${target.course}_ucan`;
+  return (
+    <p className={`text-[12px] text-ink-soft leading-relaxed ${className}`}>
+      <span className="text-[10px] text-ink-faint mr-1.5">【PR】</span>
+      {lead}
+      <a
+        href={target.ucanHref}
+        target="_blank"
+        rel="nofollow sponsored noopener noreferrer"
+        onClick={() => track("course_click", { placement: `${placement}_ucan`, course })}
+        className="ml-1.5 text-accent underline underline-offset-2 hover:text-accent-ink"
+      >
+        {target.ucanLabel ?? "ユーキャンの講座を見る"} →
+      </a>
+    </p>
+  );
+}
+
 export default function CourseAffiliateCTA({
   certId,
   placement,
   className = "",
+  showUcan = true,
 }: {
   certId: CertId;
   /** GA4で設置場所を区別する(quiz_result / moshi_result) */
   placement: string;
   className?: string;
+  /** ユーキャンの1行を出すか。合格率の数値がある面では false にする */
+  showUcan?: boolean;
 }) {
   const target = CERT_AFFILIATE[certId];
   const impressionRef = useCtaImpression<HTMLDivElement>(placement, target?.course);
@@ -156,6 +201,16 @@ export default function CourseAffiliateCTA({
           </a>
         </p>
       )}
+      {/* 有料講座の第3候補(ユーキャン)。同じく1行 */}
+      {hasPaid && (
+        <UcanLine
+          certId={certId}
+          placement={placement}
+          show={showUcan}
+          lead="ほかの通信講座とも比べたい方は"
+          className="mt-1.5"
+        />
+      )}
     </div>
   );
 }
@@ -170,11 +225,14 @@ export function CompactCourseCTA({
   placement,
   lead,
   className = "",
+  showUcan = true,
 }: {
   certId: CertId;
   placement: string;
   lead: string;
   className?: string;
+  /** ユーキャンの1行を出すか。合格率の数値がある面では false にする */
+  showUcan?: boolean;
 }) {
   const target = CERT_AFFILIATE[certId];
   const impressionRef = useCtaImpression<HTMLDivElement>(placement, target?.course);
@@ -218,6 +276,13 @@ export function CompactCourseCTA({
           </a>
         </p>
       )}
+      <UcanLine
+        certId={certId}
+        placement={placement}
+        show={showUcan}
+        lead="ほかの通信講座とも比べたい方は"
+        className="mt-1 px-1"
+      />
       <A8Imp href={target.href} />
       {free && <A8Imp href={free.href} />}
     </div>
