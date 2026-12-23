@@ -15,6 +15,8 @@
  *
  * 【計測】moshi2_offer_impression / moshi2_offer_click は名前も条件も変えていない。
  *   無料の復習を選んだ数は moshi_review_click で数える。
+ *   moshi2_offer_click は「内容を見る」と「サンプルを見る」の両方で送る。分けて人数を出すため、
+ *   どちらを押したかを moshi2_offer_detail_click / moshi2_offer_sample_click でも送る。
  */
 
 import Link from "next/link";
@@ -116,14 +118,20 @@ export default function Moshi2Offer({
       <div className="flex flex-col sm:flex-row sm:items-center gap-x-4 gap-y-1">
         <Link
           href={`/${certId}/moshi2/?src=result`}
-          onClick={() => trackMoshi2("moshi2_offer_click", params)}
+          onClick={() => {
+            trackMoshi2("moshi2_offer_click", params);
+            trackMoshi2("moshi2_offer_detail_click", params);
+          }}
           className="flex sm:inline-flex min-h-11 items-center justify-center bg-ink text-paper rounded-[8px] px-4 py-2 text-[13px] text-center no-underline hover:bg-accent transition-colors"
         >
           第2回模試の内容を見る →
         </Link>
         <Link
           href={`/${certId}/moshi2/#sample`}
-          onClick={() => trackMoshi2("moshi2_offer_click", { ...params, target: "sample" })}
+          onClick={() => {
+            trackMoshi2("moshi2_offer_click", { ...params, target: "sample" });
+            trackMoshi2("moshi2_offer_sample_click", params);
+          }}
           className="inline-flex min-h-11 items-center justify-center text-[13px] text-ink-soft underline underline-offset-2 hover:text-ink"
         >
           サンプル2問を解説つきで見る
