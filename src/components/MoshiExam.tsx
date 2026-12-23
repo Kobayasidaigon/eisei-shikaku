@@ -24,6 +24,7 @@ import {
 } from "@/data/certs";
 import { loadCertQuestions } from "@/data/question-loader";
 import { moshi2ProductOf } from "@/data/products";
+import { moshiReviewTarget, moshiSectionStats } from "@/lib/moshi-review";
 import Moshi2Offer from "@/components/Moshi2Offer";
 import MoshiReminderForm from "@/components/MoshiReminderForm";
 import type { MoshiDef } from "@/data/moshi";
@@ -33,6 +34,9 @@ import { MOSHI_EXTRA_QUESTIONS } from "@/data/moshi-extra-questions";
 import MoshiFormatFeedback from "@/components/MoshiFormatFeedback";
 import CourseAffiliateCTA from "@/components/CourseAffiliateCTA";
 import { SITE } from "@/data/site";
+
+/** 分野別の正答率で、畳まずに出す分野数 */
+const CATS_SHOWN = 3;
 
 // 5本目の選択肢の挿入位置(全員同一の紙面になるよう問題IDから決定的に算出)
 function insertPos(id: string): number {
@@ -447,13 +451,7 @@ export default function MoshiExam({
   const passed = isPassed(answers);
   const passPct = Math.round((def.passCount / questions.length) * 100);
 
-  const sectionStats = (def.sections ?? []).map((sec) => {
-    let c = 0;
-    for (let i = sec.start; i < sec.start + sec.count; i++) {
-      if (answers[i] === questions[i].answer) c++;
-    }
-    return { ...sec, correct: c, ok: c >= sec.passCount };
-  });
+  const sectionStats = moshiSectionStats(questions, answers, def.sections);
 
   const catStats: Record<string, { correct: number; total: number }> = {};
   questions.forEach((q, i) => {
@@ -465,6 +463,38 @@ export default function MoshiExam({
     (a, b) => a[1].correct / a[1].total - b[1].correct / b[1].total,
   );
   const weakest = catsSorted.find(([, s]) => s.correct < s.total);
+  const gap = def.passCount - score;
+  // 先に復習する分野。練習ページのある分野だけが対象(模試専用の分野はリンク先が無い)
+  const target = moshiReviewTarget(questions, answers, sectionStats, (c) =>
+    (cert.categories as string[]).includes(c),
+  );
+  const review = target && {
+    ...target,
+    name: catName(target.category),
+    href: `/${homeCertOfCategory(target.category as CategoryId)}/${target.category}/`,
+  };
+  const showOffer = def.round === 1 && !!moshi2ProductOf(certId);
+
+  const catRow = ([cat, s]: [string, { correct: number; total: number }]) => {
+    const p = Math.round((s.correct / s.total) * 100);
+    return (
+      <div key={cat}>
+        <div className="flex items-center justify-between text-[12px] mb-1">
+          <span className="text-ink-soft">{catName(cat)}</span>
+          <span className="text-ink-faint tabular">{s.correct}/{s.total}・{p}%</span>
+        </div>
+        <div className="h-1.5 rounded-full bg-accent-wash overflow-hidden">
+          <div
+            className="h-full rounded-full"
+            style={{
+              width: `${p}%`,
+              backgroundColor: p >= passPct ? "var(--color-correct)" : "var(--color-wrong)",
+            }}
+          />
+        </div>
+      </div>
+    );
+  };
 
   return (
     <div>
@@ -484,7 +514,11 @@ export default function MoshiExam({
             passed ? "text-correct bg-correct-wash border-correct/30" : "text-wrong bg-wrong-wash border-wrong/30"
           }`}
         >
-          {passed ? "判定: 合格圏" : "判定: あと一歩"}
+          {passed
+            ? "判定: 合格圏"
+            : gap > 0
+              ? `合格基準まで あと${gap}問`
+              : "総合点は基準以上・科目別の基準が未達"}
         </p>
         <p className="text-[12px] text-ink-faint mt-3">
           合格基準は{def.passLabel}。所要時間 約{result?.elapsedMin ?? def.timeLimitMin}分。
@@ -506,31 +540,6 @@ export default function MoshiExam({
         </div>
       </section>
 
-      {/* 本試験経験者への形式アンケート(出題形式の一次情報収集) */}
-      <MoshiFormatFeedback certId={certId} round={def.round} />
-
-      {/* 結果のまとめ + 試験日までの学習リマインド(メール登録)。2026-09-22 追加。
-          完了者との再接点をつくる。保存先は Studio の API(lib/moshi-reminder.ts)。
-          このサイトは第2回オファーが解説の下にあるので、形式アンケートの直後に置く。 */}
-      {def.round === 1 && (
-        <MoshiReminderForm
-          certId={certId}
-          certName={cert.name}
-          round={def.round}
-          score={score}
-          result={{
-            passed,
-            gap: def.passCount - score,
-            unit: "問",
-            passLine: def.passCount,
-            scale: questions.length,
-            worstCategory: weakest ? catName(weakest[0]) : undefined,
-            worstPct: weakest ? Math.round((weakest[1].correct / weakest[1].total) * 100) : undefined,
-          }}
-          moshi2Path={moshi2ProductOf(certId) ? `/${certId}/moshi2/` : null}
-        />
-      )}
-
       {/* 科目別の判定 */}
       {sectionStats.length > 0 && (
         <section className="bg-surface border border-line rounded-[10px] p-5 mb-5">
@@ -551,44 +560,75 @@ export default function MoshiExam({
         </section>
       )}
 
-      {/* 分野別の正答率 */}
+      {/* 分野別の正答率。低い順に並べ、4分野めからは畳む(下の「次にやること」が遠くならないように) */}
       <section className="bg-surface border border-line rounded-[10px] p-5 mb-5">
-        <h3 className="text-[13px] font-medium text-ink mb-3">分野別の正答率</h3>
-        <div className="space-y-3">
-          {catsSorted.map(([cat, s]) => {
-            const p = Math.round((s.correct / s.total) * 100);
-            return (
-              <div key={cat}>
-                <div className="flex items-center justify-between text-[12px] mb-1">
-                  <span className="text-ink-soft">{catName(cat)}</span>
-                  <span className="text-ink-faint tabular">{s.correct}/{s.total}・{p}%</span>
-                </div>
-                <div className="h-1.5 rounded-full bg-accent-wash overflow-hidden">
-                  <div
-                    className="h-full rounded-full"
-                    style={{
-                      width: `${p}%`,
-                      backgroundColor: p >= passPct ? "var(--color-correct)" : "var(--color-wrong)",
-                    }}
-                  />
-                </div>
-              </div>
-            );
-          })}
-        </div>
-        {weakest && (
+        <h3 className="text-[13px] font-medium text-ink mb-3">分野別の正答率(低い順)</h3>
+        <div className="space-y-3">{catsSorted.slice(0, CATS_SHOWN).map(catRow)}</div>
+        {catsSorted.length > CATS_SHOWN && (
+          <details className="mt-3">
+            <summary className="cursor-pointer py-2 text-[12px] text-ink-soft underline underline-offset-2">
+              残り{catsSorted.length - CATS_SHOWN}分野を見る
+            </summary>
+            <div className="space-y-3 mt-2">{catsSorted.slice(CATS_SHOWN).map(catRow)}</div>
+          </details>
+        )}
+        {!showOffer && review && (
           <p className="text-[13px] text-ink-soft leading-relaxed mt-4 pt-3 border-t border-line">
-            いちばんの弱点は「{catName(weakest[0])}」({weakest[1].correct}/{weakest[1].total}正解)。
-            {/* 共通科目の分野ページは所有者(第二種)側のURLにしか存在しないため解決してからリンクする */}
-            <Link
-              href={`/${homeCertOfCategory(weakest[0] as CategoryId)}/${weakest[0]}/`}
-              className="underline underline-offset-2 hover:text-ink"
-            >
+            先に復習するなら「{review.name}」({review.correct}/{review.total}正解)。
+            <Link href={review.href} className="underline underline-offset-2 hover:text-ink">
               この分野の一問一答で復習する →
             </Link>
           </p>
         )}
       </section>
+
+      {/* 次にやること(無料の復習 / 有料の第2回)。合格基準と分野別の結果を見たあとに選べるよう、
+          その直後に置く(2026-12-24 変更。それまでは全問詳解の下だった)。
+          第2回そのものを受けている画面では出さない(def.round === 1 の条件)。 */}
+      {def.round === 1 &&
+        (moshi2ProductOf(certId) ? (
+          <Moshi2Offer
+            certId={certId}
+            placement="moshi_result"
+            result={{
+              passed,
+              gap: def.passCount - score,
+              unit: "問",
+              passLine: def.passCount,
+              scale: questions.length,
+              worstCategory: weakest ? catName(weakest[0]) : undefined,
+              worstPct: weakest ? Math.round((weakest[1].correct / weakest[1].total) * 100) : undefined,
+            }}
+            review={review}
+          />
+        ) : (
+          <p className="text-[12px] text-ink-faint mb-5">第2回の模擬試験は現在制作中です。</p>
+        ))}
+
+      {/* 結果のまとめ + 試験日までの学習リマインド(メール登録)。2026-09-22 追加。
+          完了者との再接点をつくる。保存先は Studio の API(lib/moshi-reminder.ts)。
+          「次にやること」の直後に置く。 */}
+      {def.round === 1 && (
+        <MoshiReminderForm
+          certId={certId}
+          certName={cert.name}
+          round={def.round}
+          score={score}
+          result={{
+            passed,
+            gap: def.passCount - score,
+            unit: "問",
+            passLine: def.passCount,
+            scale: questions.length,
+            worstCategory: weakest ? catName(weakest[0]) : undefined,
+            worstPct: weakest ? Math.round((weakest[1].correct / weakest[1].total) * 100) : undefined,
+          }}
+          moshi2Path={moshi2ProductOf(certId) ? `/${certId}/moshi2/` : null}
+        />
+      )}
+
+      {/* 本試験経験者への形式アンケート(出題形式の一次情報収集) */}
+      <MoshiFormatFeedback certId={certId} round={def.round} />
 
       {/* 講座アフィリ(合否判定と弱点を見た直後 = 本サイトで最も意欲が高い瞬間)。
           affiliate.ts のリンクが未設定の間は何も描画されない */}
@@ -651,28 +691,6 @@ export default function MoshiExam({
           })}
         </div>
       </section>
-
-      {/* 販売中なら購入導線、まだ無ければ「制作中」。両方出すと矛盾するため排他にする。
-          第2回そのものを受けている画面では出さない(def.round === 1 の条件。2026-09-20 追加)。 */}
-      {def.round === 1 &&
-        (moshi2ProductOf(certId) ? (
-          <Moshi2Offer
-            certId={certId}
-            placement="moshi_result"
-            className="mb-5"
-            result={{
-              passed,
-              gap: def.passCount - score,
-              unit: "問",
-              passLine: def.passCount,
-              scale: questions.length,
-              worstCategory: weakest ? catName(weakest[0]) : undefined,
-              worstPct: weakest ? Math.round((weakest[1].correct / weakest[1].total) * 100) : undefined,
-            }}
-          />
-        ) : (
-          <p className="text-[12px] text-ink-faint mb-5">第2回の模擬試験は現在制作中です。</p>
-        ))}
 
       <div className="flex flex-wrap items-center gap-4">
         <button
