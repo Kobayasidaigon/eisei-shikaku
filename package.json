@@ -7,7 +7,7 @@
     "build": "next build",
     "start": "next start",
     "indexnow": "node scripts/indexnow-ping.mjs",
-    "prebuild": "node scripts/audit-moshi2.mjs && node scripts/test-checkout-origin.mjs && node scripts/test-redemptions.mjs",
+    "prebuild": "node scripts/audit-moshi2.mjs && node scripts/test-checkout-origin.mjs && node scripts/test-redemptions.mjs && node scripts/test-moshi-review.mjs",
     "build:moshi2": "node scripts/build-moshi2.mjs",
     "stripe:check": "node scripts/check-stripe.mjs",
     "sales": "node --experimental-strip-types scripts/sales-report.mjs"
