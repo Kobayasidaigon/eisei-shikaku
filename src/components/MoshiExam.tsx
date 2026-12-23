@@ -25,6 +25,14 @@ import {
 import { loadCertQuestions } from "@/data/question-loader";
 import { moshi2ProductOf } from "@/data/products";
 import { moshiReviewTarget, moshiSectionStats } from "@/lib/moshi-review";
+import {
+  loadResult,
+  paperFingerprint,
+  readResultMark,
+  saveResult,
+  writeResultMark,
+  type SavedResult,
+} from "@/lib/moshi-result-store";
 import Moshi2Offer from "@/components/Moshi2Offer";
 import MoshiReminderForm from "@/components/MoshiReminderForm";
 import type { MoshiDef } from "@/data/moshi";
@@ -101,6 +109,7 @@ export default function MoshiExam({
   const def = paper?.def ?? moshiDefFor(certId);
 
   const sessionKey = `moshiSession_${certId}_r${def?.round ?? 1}_v1`;
+  const resultKey = `moshiResult_${certId}_r${def?.round ?? 1}_v1`;
   const limitMs = (def?.timeLimitMin ?? 0) * 60 * 1000;
 
   const [questions, setQuestions] = useState<Question[] | null>(null);
@@ -112,6 +121,7 @@ export default function MoshiExam({
   const [resumable, setResumable] = useState<SavedSession | null>(null);
   const [expiredNote, setExpiredNote] = useState(false);
   const [result, setResult] = useState<{ timeout: boolean; elapsedMin: number } | null>(null);
+  const [lastResult, setLastResult] = useState<SavedResult | null>(null);
   const submittedRef = useRef(false);
 
   // 固定ペーパー順に問題を並べる(選択肢はシャッフルしない)
@@ -170,6 +180,26 @@ export default function MoshiExam({
     }
   }, [sessionKey, limitMs, def]);
 
+  // 採点済みの結果を出し直す。採点の記録(GA・学習記録)は submit で済んでいるので送り直さない
+  const showResult = useCallback((r: SavedResult, y: number) => {
+    submittedRef.current = true;
+    setAnswers(r.answers);
+    setResult({ timeout: r.timeout, elapsedMin: r.elapsedMin });
+    setPhase("done");
+    writeResultMark({ at: r.finishedAt, y });
+    // 結果が描画されてから、離れる前に見ていた位置へ戻す
+    requestAnimationFrame(() => requestAnimationFrame(() => window.scrollTo({ top: y })));
+  }, []);
+
+  // 前回の結果の検出。「戻る」・再読み込みで来たときは、そのまま結果を出す
+  useEffect(() => {
+    if (!questions) return;
+    const saved = loadResult(resultKey, questions);
+    setLastResult(saved);
+    const mark = readResultMark();
+    if (saved && mark?.at === saved.finishedAt) showResult(saved, mark.y);
+  }, [questions, resultKey, showResult]);
+
   const saveSession = useCallback(
     (s: SavedSession) => {
       try {
@@ -222,11 +252,16 @@ export default function MoshiExam({
         minutes: elapsedMin,
       });
       setResult({ timeout, elapsedMin });
+      const finishedAt = Date.now();
+      const saved = { answers, finishedAt, elapsedMin, timeout, paper: paperFingerprint(questions) };
+      saveResult(resultKey, saved);
+      setLastResult(saved);
+      writeResultMark({ at: finishedAt, y: 0 });
       clearSession();
       setPhase("done");
       window.scrollTo({ top: 0 });
     },
-    [def, questions, answers, startedAt, certId, isPassed, clearSession],
+    [def, questions, answers, startedAt, certId, isPassed, clearSession, resultKey],
   );
 
   // カウントダウン。実時間(startedAt 起点)なのでリロードしても縮み続ける
@@ -261,6 +296,7 @@ export default function MoshiExam({
       saveSession({ startedAt: now, answers: blank });
     }
     submittedRef.current = false;
+    writeResultMark(null);
     setResult(null);
     setPhase("running");
     track("moshi_start", { cert: certId, round: def.round, mode });
@@ -334,6 +370,19 @@ export default function MoshiExam({
           >
             {ready ? `試験を開始する(${def.timeLimitMin}分) →` : "問題を読み込み中…"}
           </button>
+        )}
+        {!resumable && questions && lastResult && (
+          <p className="text-[13px] text-ink-soft leading-relaxed mt-4 pt-3 border-t border-line">
+            前回の結果({new Date(lastResult.finishedAt).toLocaleDateString("ja-JP")}):{" "}
+            {questions.filter((q, i) => lastResult.answers[i] === q.answer).length}/{questions.length}問正解。
+            <button
+              type="button"
+              onClick={() => showResult(lastResult, 0)}
+              className="underline underline-offset-2 hover:text-ink"
+            >
+              結果をもう一度見る →
+            </button>
+          </p>
         )}
       </section>
     );
@@ -497,7 +546,13 @@ export default function MoshiExam({
   };
 
   return (
-    <div>
+    // リンクで離れる直前の位置を覚えておき、「戻る」で同じ場所に戻す
+    <div
+      onClickCapture={() => {
+        const mark = readResultMark();
+        if (mark) writeResultMark({ ...mark, y: window.scrollY });
+      }}
+    >
       <section className="bg-surface border border-line rounded-[10px] p-6 text-center mb-5">
         {result?.timeout && (
           <p className="text-[12px] text-wrong mb-2">時間切れのため自動採点しました</p>
