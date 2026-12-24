@@ -128,3 +128,32 @@ export function trackMoshi2Ecommerce(
     opts,
   );
 }
+
+const CHECKOUT_MARK_KEY = "moshi2Checkout";
+
+/** Stripe の決済ページへ移る直前に残す印。戻ってきたときに takeCheckoutMark で読む */
+export function markCheckoutLeft(certId: string) {
+  try {
+    window.sessionStorage.setItem(CHECKOUT_MARK_KEY, JSON.stringify({ certId, at: Date.now() }));
+  } catch {
+    // 保存できない環境では計測しないだけ。購入の流れは止めない
+  }
+}
+
+/**
+ * この資格の決済ページへ移っていたら、離れていた秒数を返して印を消す(1回だけ数えるため)。
+ * 印が無い、または別の資格のものなら null。
+ */
+export function takeCheckoutMark(certId: string): number | null {
+  try {
+    const m = JSON.parse(window.sessionStorage.getItem(CHECKOUT_MARK_KEY) ?? "null") as {
+      certId?: string;
+      at?: number;
+    } | null;
+    if (m?.certId !== certId || typeof m.at !== "number") return null;
+    window.sessionStorage.removeItem(CHECKOUT_MARK_KEY);
+    return Math.max(0, Math.round((Date.now() - m.at) / 1000));
+  } catch {
+    return null;
+  }
+}

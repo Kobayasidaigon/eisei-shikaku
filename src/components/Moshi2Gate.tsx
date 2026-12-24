@@ -24,7 +24,13 @@ import type { CertId, Question } from "@/data/certs";
 import type { MoshiDef } from "@/data/moshi";
 import { moshi2ProductOf } from "@/data/products";
 import { SITE } from "@/data/site";
-import { daysToNextExam, trackMoshi2 as track, trackMoshi2Ecommerce } from "@/lib/moshi2-funnel";
+import {
+  daysToNextExam,
+  markCheckoutLeft,
+  takeCheckoutMark,
+  trackMoshi2 as track,
+  trackMoshi2Ecommerce,
+} from "@/lib/moshi2-funnel";
 
 type Paper = { def: MoshiDef; questions: Question[]};
 type Status = "loading" | "locked" | "ready" | "notReady" | "error";
@@ -36,7 +42,8 @@ type Status = "loading" | "locked" | "ready" | "notReady" | "error";
  *   ・価格ボックスは価値の後ろ。ボタンの直下は肯定形の安心3行だけにし、赤字の警告
  *     (シークレットウィンドウ/回数制限/返金不可)は FAQ に移した。
  *   ・計測: moshi2_page_view{src} / moshi2_price_view / moshi2_checkout_start(beacon) /
- *     purchase(標準eコマース)。Stripe テストモードの購入は送らない。
+ *     moshi2_checkout_return{via} / moshi2_checkout_error{stage,reason} / purchase(標準eコマース)。
+ *     Stripe テストモードの購入は送らない。
  */
 export default function Moshi2Gate({ certId, pitch }: { certId: CertId; pitch?: ReactNode }) {
   const product = moshi2ProductOf(certId);
@@ -48,6 +55,7 @@ export default function Moshi2Gate({ certId, pitch }: { certId: CertId; pitch?: 
   const priceRef = useRef<HTMLElement | null>(null);
   const priceSeen = useRef(false);
   const pageViewSent = useRef(false);
+  const leaving = useRef(false);
 
   const fetchPaper = useCallback(async () => {
     const res = await fetch(`/api/moshi2/${certId}/`, { cache: "no-store" });
@@ -74,7 +82,18 @@ export default function Moshi2Gate({ certId, pitch }: { certId: CertId; pitch?: 
 
     (async () => {
       const params = new URLSearchParams(window.location.search);
-      if (params.get("canceled") === "1") setCanceled(true);
+      const backFromStripe = params.get("canceled") === "1";
+      if (backFromStripe) setCanceled(true);
+
+      // 決済ページから、支払わずに戻ってきた。決済後の復帰(?s=)では数えず、印だけ消す。
+      const awaySec = takeCheckoutMark(certId);
+      if (!params.get("s") && (backFromStripe || awaySec != null)) {
+        track("moshi2_checkout_return", {
+          cert: certId,
+          via: backFromStripe ? "stripe_link" : "browser_back",
+          ...(awaySec != null && { away_sec: awaySec }),
+        });
+      }
 
       // どこから来たか(result=第1回の結果画面 / landing=資格トップ / それ以外=direct)。
       // 販売ページ到達64人のうち結果画面経由は6人だけ、という推定を確定させるための計測。
@@ -86,8 +105,10 @@ export default function Moshi2Gate({ certId, pitch }: { certId: CertId; pitch?: 
         pageViewSent.current = true;
         track("moshi2_page_view", { cert: certId, src: src ?? "direct" });
       }
-      if (src) {
+      // canceled も消す。残すと、再読み込みのたびに「戻ってきた」と数えてしまう。
+      if (src || backFromStripe) {
         params.delete("src");
+        params.delete("canceled");
         const q = params.toString();
         window.history.replaceState({}, "", `/${certId}/moshi2/${q ? `?${q}` : ""}${window.location.hash}`);
       }
@@ -137,10 +158,12 @@ export default function Moshi2Gate({ certId, pitch }: { certId: CertId; pitch?: 
               trackMoshi2Ecommerce("purchase", product, { transaction_id: sessionId });
             }
           } else {
+            track("moshi2_checkout_error", { cert: certId, stage: "confirm", reason: `http_${res.status}` });
             setMessage(data?.error ?? "決済の確認に失敗しました。");
           }
         } catch {
           if (!alive) return;
+          track("moshi2_checkout_error", { cert: certId, stage: "confirm", reason: "network" });
           setMessage("決済の確認中に通信エラーが発生しました。");
         }
         window.history.replaceState({}, "", `/${certId}/moshi2/`);
@@ -178,6 +201,30 @@ export default function Moshi2Gate({ certId, pitch }: { certId: CertId; pitch?: 
     return () => io.disconnect();
   }, [certId, status]);
 
+  // ブラウザの「戻る」では、離れたときの画面がそのまま復元されることがある(bfcache)。
+  // 上の effect は走り直さないので、ここで数える。購入ボタンも「準備中」のまま
+  // 押せなくなっているため、押せる状態に戻す。
+  useEffect(() => {
+    const onPageHide = () => {
+      leaving.current = true;
+    };
+    const onPageShow = (e: PageTransitionEvent) => {
+      leaving.current = false;
+      if (!e.persisted) return;
+      setBuying(false);
+      const awaySec = takeCheckoutMark(certId);
+      if (awaySec != null) {
+        track("moshi2_checkout_return", { cert: certId, via: "browser_back", away_sec: awaySec });
+      }
+    };
+    window.addEventListener("pagehide", onPageHide);
+    window.addEventListener("pageshow", onPageShow);
+    return () => {
+      window.removeEventListener("pagehide", onPageHide);
+      window.removeEventListener("pageshow", onPageShow);
+    };
+  }, [certId]);
+
   async function buy() {
     if (buying) return;
     setBuying(true);
@@ -194,11 +241,17 @@ export default function Moshi2Gate({ certId, pitch }: { certId: CertId; pitch?: 
       });
       const data = await res.json().catch(() => ({}));
       if (res.ok && data?.url) {
+        markCheckoutLeft(certId);
         window.location.href = data.url as string;
         return;
       }
+      track("moshi2_checkout_error", { cert: certId, stage: "create", reason: `http_${res.status}` });
       setMessage(data?.error ?? "決済ページを開けませんでした。");
     } catch {
+      // 応答を待たずに別のページへ移ったときも fetch は失敗する。それは決済エラーに数えない
+      if (!leaving.current) {
+        track("moshi2_checkout_error", { cert: certId, stage: "create", reason: "network" });
+      }
       setMessage("通信エラーが発生しました。");
     }
     setBuying(false);
