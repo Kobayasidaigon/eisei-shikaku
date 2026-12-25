@@ -42,6 +42,7 @@ import { MOSHI_EXTRA_QUESTIONS } from "@/data/moshi-extra-questions";
 import MoshiFormatFeedback from "@/components/MoshiFormatFeedback";
 import CourseAffiliateCTA from "@/components/CourseAffiliateCTA";
 import { SITE } from "@/data/site";
+import { freeMoshiPlacementOf } from "@/lib/free-moshi-src";
 
 /** 分野別の正答率で、畳まずに出す分野数 */
 const CATS_SHOWN = 3;
@@ -299,7 +300,9 @@ export default function MoshiExam({
     writeResultMark(null);
     setResult(null);
     setPhase("running");
-    track("moshi_start", { cert: certId, round: def.round, mode });
+    // 練習問題・一問一答の結果画面から来たときだけ placement を載せる(有料の第2回には載せない)
+    const placement = paper ? undefined : freeMoshiPlacementOf(window.location.search);
+    track("moshi_start", { cert: certId, round: def.round, mode, ...(placement && { placement }) });
     window.scrollTo({ top: 0 });
   }
 

@@ -8,6 +8,8 @@
 
 import Link from "next/link";
 import { useMemo, useState } from "react";
+import FreeMoshiNext from "@/components/FreeMoshiNext";
+import type { CertId } from "@/data/certs";
 import type { OxItem } from "@/data/ichimon";
 
 const SIZE = 10;
@@ -35,7 +37,7 @@ export default function IchimonDrill({
   ox,
   sharedExplains,
 }: {
-  certId: string;
+  certId: CertId;
   certName: string;
   ox: OxItem[];
   sharedExplains: Record<string, string>;
@@ -131,6 +133,7 @@ export default function IchimonDrill({
             </button>
           </div>
         </div>
+        <FreeMoshiNext certId={certId} placement="ichimon_result" className="mb-5" />
         <ol className="space-y-2">
           {pool.map((q, i) => {
             const r = results[i];
