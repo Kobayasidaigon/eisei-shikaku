@@ -17,6 +17,7 @@ import {
   type QuizCounts,
 } from "@/data/certs";
 import { loadCertQuestions } from "@/data/question-loader";
+import FreeMoshiNext from "@/components/FreeMoshiNext";
 import CourseAffiliateCTA, { CompactCourseCTA } from "@/components/CourseAffiliateCTA";
 
 // 出題用に加工した問題（選択肢をシャッフルし、正解の位置を付け替える）
@@ -884,6 +885,9 @@ function ResultScreen({
           </div>
         </div>
       )}
+
+      {/* 無料模試への案内。間違えた問題の一覧は長くなるので、その手前に置く */}
+      <FreeMoshiNext certId={certId} placement="quiz_result" className="mt-5" />
 
       {/* 間違えた問題の振り返り */}
       {wrong.length > 0 && (
